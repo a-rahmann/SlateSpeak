@@ -12,13 +12,18 @@
 - [x] Smooth Framer Motion spring transition between **Main Lesson Board** and **Doubt Board**.
 - [x] Full playback controls: Play/Pause, `-10s / +10s` skip, `0.75x–2x` speed, live captions, chapters, and Mode/Tutor selectors.
 
-## Phase 2: Real-Time Vision LLM & Voice Engine (Next PRs)
-- [ ] **PR #2 — Progressive Vision Pipeline:** Stream pages 1–3 to Gemini Vision first (~5s startup) while indexing remaining pages in background; extract & crop textbook figures cleanly.
-- [ ] **PR #3 — Multi-Host TTS + Word-Level Sync:** Generate two-host audio (Cartesia / ElevenLabs / Kokoro fallback) with word-level timestamps driving `RoughBoard` animations.
-- [ ] **PR #4 — Live Mic Interruption (VAD + STT):** Integrate `@ricky0123/vad-web` + Groq Whisper so speaking into the mic pauses playback in <100ms, glides to the Doubt Board, answers, and resumes seamlessly.
+## Phase 2: Real-Time Vision LLM & Voice Engine (Completed)
+- [x] **PR #2 — Progressive Vision Pipeline:** Stream pages 1–3 to Gemini Vision first (~5s startup) while indexing remaining pages in background; extract & crop textbook figures cleanly.
+- [x] **PR #3 — Multi-Host TTS + Word-Level Sync:** Generate two-host audio (Cartesia / ElevenLabs / Web Speech fallback) with word-level timestamps driving `RoughBoard` animations.
+- [x] **PR #4 — Live Mic Interruption (VAD + STT):** Integrate `@ricky0123/vad-web` + Groq Whisper so speaking into the mic pauses playback in <100ms, glides to the Doubt Board, answers, and resumes seamlessly.
 
-## Phase 3: Full Study Suite & Cloud Sync
-- [ ] **PR #5 — Auto Study Pack:** Generate structured Markdown/PDF notes (including Doubt-Board Q&A), comparison tables, flashcards, and viva quizzes.
+## Phase 3: Full Study Suite, Interactive Canvas & Cloud Sync
+- [x] **PR #5 — Auto Study Pack:** Generate structured Markdown/PDF notes (including Doubt-Board Q&A), comparison tables, flashcards, and viva quizzes.
+- [x] **PR #5.5 — Interactive Canvas, Direct Topic Explainer & Multilingual Voice:**
+  - Encircle-to-ask lasso on the board, user sticky notes (via click, text, or voice), freehand pen, tables, charts, formulas, mindmap nodes, and live animated diagram flows.
+  - Direct **Explain Any Topic** prompt (no PDF required) + **Example** button for instant analogies.
+  - **English Board + Hindi (Hinglish) / Telugu (Tenglish) Voice** mode keeping technical keywords in English.
+  - **Side Reference Docs** panel for opening Excel, Word, PowerPoint, CSV, and PDF files alongside the whiteboard.
 - [ ] **PR #6 — Supabase Cloud Sync + Offline Cache:** Save PDFs, audio, whiteboard timelines, and notes to Supabase + IndexedDB for cross-device continuity (laptop ↔ phone).
 
 ## Phase 4: Polish, PWA & Launch Showcase

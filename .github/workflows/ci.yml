@@ -60,7 +60,7 @@ jobs:
 
       - name: Verify Python syntax & FastAPI app import
         run: |
-          python -m py_compile main.py pdf_processor.py
+          python -m py_compile gcp_client.py main.py pdf_processor.py stt_engine.py study_pack.py tts_engine.py vision_pipeline.py
           python -c "import main; print('FastAPI app loaded:', main.app.title)"
 
   deploy:

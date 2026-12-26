@@ -41,7 +41,59 @@ export type DrawEvent =
       y: number;
       text: string;
       color: MarkerColor;
+    }
+  | {
+      id: string;
+      timeMs: number;
+      type: "sticky";
+      x: number;
+      y: number;
+      text: string;
+      color: MarkerColor;
+    }
+  | {
+      id: string;
+      timeMs: number;
+      type: "path";
+      points: [number, number][];
+      color: MarkerColor;
+    }
+  | {
+      id: string;
+      timeMs: number;
+      type: "table";
+      x: number;
+      y: number;
+      headers: string[];
+      rows: string[][];
+      color: MarkerColor;
+    }
+  | {
+      id: string;
+      timeMs: number;
+      type: "formula";
+      x: number;
+      y: number;
+      expression: string;
+      label?: string;
+      color: MarkerColor;
+    }
+  | {
+      id: string;
+      timeMs: number;
+      type: "chart";
+      x: number;
+      y: number;
+      title: string;
+      bars: { label: string; value: number }[];
+      color: MarkerColor;
     };
+
+export interface WordTiming {
+  word: string;
+  startMs: number;
+  endMs: number;
+}
 
 export interface CaptionSegment {
   id: string;
@@ -49,12 +101,48 @@ export interface CaptionSegment {
   startMs: number;
   endMs: number;
   text: string;
+  word_timings?: WordTiming[];
+  audio_base64?: string | null;
+  mime_type?: string | null;
+}
+
+export function getWordTimings(caption: CaptionSegment): WordTiming[] {
+  if (caption.word_timings && caption.word_timings.length > 0) {
+    return caption.word_timings;
+  }
+  const words = caption.text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const totalMs = Math.max(400, caption.endMs - caption.startMs);
+  const span = totalMs / words.length;
+  return words.map((word, idx) => ({
+    word,
+    startMs: Math.round(caption.startMs + idx * span),
+    endMs: Math.round(caption.startMs + (idx + 1) * span),
+  }));
 }
 
 export interface ChapterItem {
   id: string;
   title: string;
   startMs: number;
+}
+
+export interface ExtractedFigure {
+  id: string;
+  page_number: number;
+  label: string;
+  bbox: number[];
+  image_base64: string;
+}
+
+export interface LessonData {
+  title: string;
+  duration_ms: number;
+  chapters: ChapterItem[];
+  captions: CaptionSegment[];
+  draw_events: DrawEvent[];
+  notes_markdown: string;
+  figures: ExtractedFigure[];
 }
 
 export const DEMO_DURATION_MS = 48000;
@@ -270,3 +358,13 @@ A **Cloud Deployment Model** defines how cloud infrastructure is set up, owned, 
 | **Community** | Apartment Society | Universities, Research Orgs | Shared cost, less flexible |
 | **Hybrid** | House + Park | Enterprises, E-Commerce | Best balance, complex integration |
 `;
+
+export const DEMO_LESSON: LessonData = {
+  title: "Unit II: Cloud Deployment Models",
+  duration_ms: DEMO_DURATION_MS,
+  chapters: DEMO_CHAPTERS,
+  captions: DEMO_CAPTIONS,
+  draw_events: DEMO_DRAW_EVENTS,
+  notes_markdown: DEMO_NOTES_MARKDOWN,
+  figures: [],
+};
