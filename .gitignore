@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/.venv/
+backend/__pycache__/
+*.pyc
+
+# Next.js build & cache
+frontend/.next/
+frontend/out/
+frontend/build/
+
+# Environment & secrets
+.env
+.env.local
+backend/.env
+frontend/.env.local
+
+# OS & logs
+.DS_Store
+Thumbs.db
+*.log
