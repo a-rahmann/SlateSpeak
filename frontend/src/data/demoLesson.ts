@@ -12,6 +12,7 @@ export type DrawEvent =
       label: string;
       color: MarkerColor;
       fill?: boolean;
+      groupId?: string;
     }
   | {
       id: string;
@@ -32,6 +33,7 @@ export type DrawEvent =
       to: [number, number];
       label?: string;
       color: MarkerColor;
+      groupId?: string;
     }
   | {
       id: string;
@@ -64,9 +66,16 @@ export type DrawEvent =
       type: "table";
       x: number;
       y: number;
+      title?: string;
       headers: string[];
       rows: string[][];
       color: MarkerColor;
+    }
+  | {
+      id: string;
+      timeMs: number;
+      type: "eraser_stroke";
+      points: [number, number][];
     }
   | {
       id: string;
@@ -77,6 +86,7 @@ export type DrawEvent =
       expression: string;
       label?: string;
       color: MarkerColor;
+      groupId?: string;
     }
   | {
       id: string;
@@ -85,6 +95,7 @@ export type DrawEvent =
       x: number;
       y: number;
       title: string;
+      chartType?: "bar" | "hbar" | "line" | "pie";
       bars: { label: string; value: number }[];
       color: MarkerColor;
     };

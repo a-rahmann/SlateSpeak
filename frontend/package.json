@@ -9,6 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@fontsource/caveat": "^6.0.0",
+    "@fontsource/jetbrains-mono": "^6.0.0",
+    "@fontsource/plus-jakarta-sans": "^6.0.0",
     "@ricky0123/vad-web": "^0.0.31",
     "framer-motion": "^15.0.3",
     "lucide-react": "^1.96.0",

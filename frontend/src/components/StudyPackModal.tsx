@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
+import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 
 export interface DoubtRecord {
   id: string;
@@ -71,8 +73,6 @@ export function StudyPackModal({
     {}
   );
 
-  if (!isOpen) return null;
-
   const handleDownloadMarkdown = () => {
     if (!studyPack) return;
     const blob = new Blob([studyPack.notes_markdown], {
@@ -99,8 +99,21 @@ export function StudyPackModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="w-full max-w-4xl max-h-[88vh] rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 12 }}
+            transition={{ type: "spring", stiffness: 320, damping: 28 }}
+            className="w-full max-w-4xl max-h-[88vh] rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden"
+          >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-5 py-3.5 bg-zinc-900/70">
           <div>
@@ -174,9 +187,9 @@ export function StudyPackModal({
               Generating structured Study Pack...
             </div>
           ) : activeTab === "notes" ? (
-            <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-zinc-200 bg-zinc-900/50 border border-zinc-800 rounded-xl p-4">
-              {studyPack.notes_markdown}
-            </pre>
+            <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-4">
+              <MarkdownRenderer content={studyPack.notes_markdown} />
+            </div>
           ) : activeTab === "table" ? (
             <div className="overflow-x-auto rounded-xl border border-zinc-800">
               <table className="w-full text-left text-xs">
@@ -321,7 +334,9 @@ export function StudyPackModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -37,9 +37,13 @@ function openDb(): Promise<IDBDatabase> {
 export async function saveLessonRecord(record: SavedLessonRecord): Promise<void> {
   try {
     const db = await openDb();
+    const toStore: SavedLessonRecord = {
+      ...record,
+      updatedAt: record.updatedAt || Date.now(),
+    };
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).put(record);
+      tx.objectStore(STORE_NAME).put(toStore);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

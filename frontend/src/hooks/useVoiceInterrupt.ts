@@ -11,59 +11,36 @@ export type VoiceInterruptStatus =
 
 interface UseVoiceInterruptOptions {
   apiBase: string;
+  language?: "en" | "hi" | "te";
   onInterruptStart: () => void;
   onTranscript: (text: string) => void;
   onError?: (message: string) => void;
 }
 
-interface MicVADInstance {
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
   start: () => void;
-  pause: () => void;
-  destroy: () => void;
-}
-
-function encodeWav16k(samples: Float32Array, sampleRate = 16000): Blob {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-
-  const writeString = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) {
-      view.setUint8(offset + i, str.charCodeAt(i));
-    }
-  };
-
-  writeString(0, "RIFF");
-  view.setUint32(4, 36 + samples.length * 2, true);
-  writeString(8, "WAVE");
-  writeString(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // Mono
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeString(36, "data");
-  view.setUint32(40, samples.length * 2, true);
-
-  let offset = 44;
-  for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-    offset += 2;
-  }
-
-  return new Blob([buffer], { type: "audio/wav" });
+  stop: () => void;
 }
 
 export function useVoiceInterrupt({
   apiBase,
+  language = "en",
   onInterruptStart,
   onTranscript,
   onError,
 }: UseVoiceInterruptOptions) {
   const [status, setStatus] = useState<VoiceInterruptStatus>("idle");
-  const vadRef = useRef<MicVADInstance | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const activeRef = useRef(false);
   const callbacksRef = useRef({ onInterruptStart, onTranscript, onError });
 
   useEffect(() => {
@@ -71,14 +48,18 @@ export function useVoiceInterrupt({
   }, [onInterruptStart, onTranscript, onError]);
 
   const stopListening = useCallback(() => {
-    if (vadRef.current) {
+    activeRef.current = false;
+    if (recognitionRef.current) {
       try {
-        vadRef.current.pause();
-        vadRef.current.destroy();
+        recognitionRef.current.stop();
       } catch {
-        // Ignore cleanup errors on already-closed AudioContext
+        // Ignore stop errors
       }
-      vadRef.current = null;
+      recognitionRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     }
     setStatus("idle");
   }, []);
@@ -90,54 +71,121 @@ export function useVoiceInterrupt({
   }, [stopListening]);
 
   const startListening = useCallback(async () => {
-    if (vadRef.current) return;
-    try {
-      setStatus("listening");
-      const { MicVAD } = await import("@ricky0123/vad-web");
-      const vad = await MicVAD.new({
-        positiveSpeechThreshold: 0.75,
-        negativeSpeechThreshold: 0.45,
-        redemptionMs: 500,
-        onSpeechStart: () => {
-          setStatus("speaking");
-          callbacksRef.current.onInterruptStart();
-        },
-        onSpeechEnd: async (audio: Float32Array) => {
-          setStatus("transcribing");
-          try {
-            const wavBlob = encodeWav16k(audio, 16000);
-            const formData = new FormData();
-            formData.append("file", wavBlob, "interrupt.wav");
+    if (activeRef.current) return;
+    if (typeof window === "undefined") return;
 
-            const res = await fetch(`${apiBase}/api/stt`, {
-              method: "POST",
-              body: formData,
-            });
-            if (!res.ok) throw new Error("STT request failed");
-            const data = await res.json();
-            if (data.text) {
-              callbacksRef.current.onTranscript(data.text);
-            } else if (data.error) {
-              callbacksRef.current.onError?.(data.error);
-            }
-          } catch {
-            callbacksRef.current.onError?.(
-              "Could not reach /api/stt (set GROQ_API_KEY in backend/.env for Whisper transcription)"
-            );
-          } finally {
-            setStatus(vadRef.current ? "listening" : "idle");
-          }
-        },
-      });
-      vadRef.current = vad;
-      vad.start();
+    // Request mic permission first so browser prompts cleanly
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
     } catch {
       setStatus("error");
       callbacksRef.current.onError?.(
-        "Microphone permission denied or VAD failed to initialize"
+        "Microphone access denied. Please allow mic permission in your browser."
       );
+      return;
     }
-  }, [apiBase]);
+
+    const SpeechRecCtor =
+      (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike })
+        .SpeechRecognition ||
+      (
+        window as unknown as {
+          webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+        }
+      ).webkitSpeechRecognition;
+
+    if (SpeechRecCtor) {
+      activeRef.current = true;
+      setStatus("listening");
+      const rec = new SpeechRecCtor();
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.lang =
+        language === "hi" ? "hi-IN" : language === "te" ? "te-IN" : "en-US";
+
+      rec.onspeechstart = () => {
+        setStatus("speaking");
+        callbacksRef.current.onInterruptStart();
+      };
+
+      rec.onresult = (event) => {
+        const lastIdx = event.results.length - 1;
+        const transcript = event.results[lastIdx]?.[0]?.transcript?.trim();
+        if (transcript) {
+          setStatus("transcribing");
+          callbacksRef.current.onTranscript(transcript);
+          setStatus(activeRef.current ? "listening" : "idle");
+        }
+      };
+
+      rec.onerror = (ev) => {
+        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+          stopListening();
+          callbacksRef.current.onError?.("Microphone permission blocked by browser.");
+        }
+      };
+
+      rec.onend = () => {
+        if (activeRef.current) {
+          try {
+            rec.start();
+          } catch {
+            stopListening();
+          }
+        }
+      };
+
+      recognitionRef.current = rec;
+      try {
+        rec.start();
+      } catch {
+        stopListening();
+      }
+      return;
+    }
+
+    // Fallback for browsers without SpeechRecognition: try MediaRecorder -> /api/stt
+    try {
+      activeRef.current = true;
+      setStatus("listening");
+      const recorder = new MediaRecorder(streamRef.current!);
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onstop = async () => {
+        if (chunks.length === 0) return;
+        setStatus("transcribing");
+        try {
+          const blob = new Blob(chunks, { type: "audio/webm" });
+          const formData = new FormData();
+          formData.append("file", blob, "interrupt.webm");
+          const res = await fetch(`${apiBase}/api/stt`, {
+            method: "POST",
+            body: formData,
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.text) callbacksRef.current.onTranscript(data.text);
+          }
+        } catch {
+          callbacksRef.current.onError?.("Voice transcription unavailable.");
+        } finally {
+          setStatus("idle");
+        }
+      };
+      callbacksRef.current.onInterruptStart();
+      recorder.start();
+      setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop();
+        stopListening();
+      }, 5000);
+    } catch {
+      stopListening();
+      callbacksRef.current.onError?.("Speech recognition is not supported in this browser.");
+    }
+  }, [apiBase, language, stopListening]);
 
   const toggleListening = useCallback(() => {
     if (status === "idle" || status === "error") {
