@@ -5,6 +5,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
+FLASH_MODEL = os.getenv("GEMINI_FLASH_MODEL", "gemini-3.5-flash")
+PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-pro-latest")
+
 
 def has_gcp_project() -> bool:
     """Return True if GOOGLE_CLOUD_PROJECT is configured for Vertex AI / Cloud TTS."""

@@ -6,14 +6,15 @@ import base64
 import json
 import os
 import re
+import time
 from typing import Any
 
-from gcp_client import get_genai_client, has_valid_gemini_key, is_ai_configured
+from gcp_client import FLASH_MODEL, PRO_MODEL, get_genai_client, has_valid_gemini_key, is_ai_configured
 from pdf_processor import crop_figure_from_base64
 from tts_engine import estimate_word_timings
 
 VALID_COLORS = {"black", "blue", "green", "red"}
-VALID_EVENT_TYPES = {"box", "cloud", "arrow", "note"}
+VALID_EVENT_TYPES = {"box", "cloud", "arrow", "note", "table"}
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
@@ -45,6 +46,7 @@ def _sanitize_draw_event(
     if ev_type not in VALID_EVENT_TYPES:
         return None
 
+    y_offset = chunk_index * 2400
     ev_id = f"c{chunk_index}-{ev.get('id') or f'ev-{idx}'}"
     time_ms = time_offset_ms + max(0, _clamp(ev.get("timeMs"), 0, 600_000, idx * 2500))
     color = _normalize_color(ev.get("color"))
@@ -54,11 +56,11 @@ def _sanitize_draw_event(
             "id": ev_id,
             "timeMs": time_ms,
             "type": "box",
-            "x": _clamp(ev.get("x"), 10, 620, 60),
-            "y": _clamp(ev.get("y"), 10, 320, 140),
-            "w": _clamp(ev.get("w"), 80, 420, 180),
-            "h": _clamp(ev.get("h"), 40, 140, 62),
-            "label": str(ev.get("label") or "Concept")[:42],
+            "x": _clamp(ev.get("x"), 20, 560, 40),
+            "y": y_offset + _clamp(ev.get("y"), 20, 310, 145),
+            "w": _clamp(ev.get("w"), 110, 230, 190),
+            "h": _clamp(ev.get("h"), 44, 80, 56),
+            "label": str(ev.get("label") or "Concept")[:28],
             "color": color,
             "fill": bool(ev.get("fill", True)),
         }
@@ -67,20 +69,20 @@ def _sanitize_draw_event(
             "id": ev_id,
             "timeMs": time_ms,
             "type": "cloud",
-            "cx": _clamp(ev.get("cx"), 90, 670, 380),
-            "cy": _clamp(ev.get("cy"), 40, 340, 74),
-            "rx": _clamp(ev.get("rx"), 60, 260, 140),
-            "ry": _clamp(ev.get("ry"), 28, 90, 42),
-            "label": str(ev.get("label") or "Topic")[:40],
+            "cx": _clamp(ev.get("cx"), 120, 640, 380),
+            "cy": y_offset + _clamp(ev.get("cy"), 36, 100, 54),
+            "rx": _clamp(ev.get("rx"), 80, 210, 145),
+            "ry": _clamp(ev.get("ry"), 28, 48, 36),
+            "label": str(ev.get("label") or "Topic")[:30],
             "color": color,
         }
     if ev_type == "arrow":
-        raw_from = ev.get("from") if isinstance(ev.get("from"), list) else [240, 120]
-        raw_to = ev.get("to") if isinstance(ev.get("to"), list) else [240, 185]
-        x1 = _clamp(raw_from[0] if len(raw_from) > 0 else 240, 10, 750, 240)
-        y1 = _clamp(raw_from[1] if len(raw_from) > 1 else 120, 10, 390, 120)
-        x2 = _clamp(raw_to[0] if len(raw_to) > 0 else 240, 10, 750, 240)
-        y2 = _clamp(raw_to[1] if len(raw_to) > 1 else 185, 10, 390, 185)
+        raw_from = ev.get("from") if isinstance(ev.get("from"), list) else [380, 92]
+        raw_to = ev.get("to") if isinstance(ev.get("to"), list) else [240, 145]
+        x1 = _clamp(raw_from[0] if len(raw_from) > 0 else 380, 20, 740, 380)
+        y1 = y_offset + _clamp(raw_from[1] if len(raw_from) > 1 else 92, 20, 360, 92)
+        x2 = _clamp(raw_to[0] if len(raw_to) > 0 else 240, 20, 740, 240)
+        y2 = y_offset + _clamp(raw_to[1] if len(raw_to) > 1 else 145, 20, 360, 145)
         return {
             "id": ev_id,
             "timeMs": time_ms,
@@ -89,13 +91,32 @@ def _sanitize_draw_event(
             "to": [x2, y2],
             "color": _normalize_color(ev.get("color"), "blue"),
         }
+    if ev_type == "table":
+        raw_headers = ev.get("headers") if isinstance(ev.get("headers"), list) else ["Aspect", "Detail"]
+        raw_rows = ev.get("rows") if isinstance(ev.get("rows"), list) else []
+        headers = [str(h)[:16] for h in raw_headers[:4]] or ["Aspect", "Detail"]
+        rows = [
+            [str(c)[:18] for c in (r if isinstance(r, list) else [r])[: len(headers)]]
+            for r in raw_rows[:4]
+        ]
+        return {
+            "id": ev_id,
+            "timeMs": time_ms,
+            "type": "table",
+            "x": _clamp(ev.get("x"), 20, 420, 40),
+            "y": y_offset + _clamp(ev.get("y"), 30, 260, 140),
+            "title": str(ev.get("title") or "Comparison")[:36],
+            "headers": headers,
+            "rows": rows,
+            "color": color,
+        }
     return {
         "id": ev_id,
         "timeMs": time_ms,
         "type": "note",
-        "x": _clamp(ev.get("x"), 15, 600, 48),
-        "y": _clamp(ev.get("y"), 30, 360, 260),
-        "text": str(ev.get("text") or "• Key takeaway")[:140],
+        "x": _clamp(ev.get("x"), 20, 540, 40),
+        "y": y_offset + _clamp(ev.get("y"), 30, 360, 245),
+        "text": str(ev.get("text") or "• Key takeaway")[:220],
         "color": _normalize_color(ev.get("color"), "green"),
     }
 
@@ -120,32 +141,62 @@ def _build_vision_prompt(
     page_numbers: list[int], mode: str, tutor: str, language: str = "en"
 ) -> str:
     page_range = f"pages {page_numbers[0]}–{page_numbers[-1]}"
+    if mode == "quick":
+        depth_instruction = (
+            "MODE = QUICK REVISION:\n"
+            "- Keep captions concise (2 captions per page, ~5000ms each) summarizing key terms.\n"
+            "- Use a clean keyword tree (cloud + 2-3 boxes + short bullet notes)."
+        )
+    elif mode == "viva":
+        depth_instruction = (
+            "MODE = VIVA / EXAM PREP:\n"
+            "- Teach like an examiner: highlight definitions, differences, edge cases, and likely viva questions.\n"
+            "- Use 3-5 captions per page (~7000ms each) and include comparison tables and red warning notes."
+        )
+    else:
+        depth_instruction = (
+            "MODE = DETAILED CLASSROOM TEACHING (CRITICAL):\n"
+            "- Teach like a real professor in a classroom—do NOT just list keywords!\n"
+            "- Explain EVERY concept, definition, formula, algorithm, and worked problem/example visible on these pages.\n"
+            "- VERBAL EXPLANATION: Write 4-6 rich, conversational captions per page (~7000-9000ms each) explaining the WHY, HOW, step-by-step method, and a concrete example.\n"
+            "- VISUAL EXPLANATION: For each topic, draw:\n"
+            "  1) A topic 'cloud'\n"
+            "  2) Step-by-step flow 'box'es (Step 1 -> Step 2 -> Step 3 or Method/Example boxes)\n"
+            "  3) Detailed multi-line 'note' blocks (3-4 informative lines per note, up to 34 chars/line) explaining key points & worked examples\n"
+            "  4) A 'table' event whenever comparing two or more concepts.\n"
+            "- Also write thorough, structured 'notes_markdown' with headings, paragraphs, bullet points, and worked examples."
+        )
+
     return (
-        f"You are SlateSpeak's Vision Director. Analyze these cleaned study pages ({page_range}) "
-        f"with explanation mode='{mode}' and tutor='{tutor}'.\n"
+        f"You are SlateSpeak's Classroom Whiteboard Director. Analyze these cleaned study pages ({page_range}) "
+        f"with tutor='{tutor}'.\n"
+        f"{depth_instruction}\n"
         f"{_language_instruction(language)}\n"
         "Return a single valid JSON object (no markdown) with this exact schema:\n"
         "{\n"
         '  "title": "Short lesson title",\n'
         '  "chapters": [{"id": "ch-1", "title": "1. Section Title", "startMs": 0}],\n'
         '  "captions": [\n'
-        '    {"id": "cap-1", "speaker": "Host A", "startMs": 0, "endMs": 6000, "text": "..."}\n'
+        '    {"id": "cap-1", "speaker": "Host A", "startMs": 0, "endMs": 8000, "text": "..."}\n'
         "  ],\n"
         '  "draw_events": [\n'
-        '    {"id": "ev-1", "timeMs": 400, "type": "cloud", "cx": 380, "cy": 70, "rx": 150, "ry": 40, "label": "Main Topic", "color": "black"},\n'
-        '    {"id": "ev-2", "timeMs": 2000, "type": "arrow", "from": [320, 110], "to": [180, 175], "color": "blue"},\n'
-        '    {"id": "ev-3", "timeMs": 3000, "type": "box", "x": 70, "y": 180, "w": 210, "h": 62, "label": "Subtopic", "color": "black", "fill": true},\n'
-        '    {"id": "ev-4", "timeMs": 4500, "type": "note", "x": 75, "y": 268, "text": "• Bullet 1\\n• Bullet 2", "color": "green"}\n'
+        '    {"id": "ev-1", "timeMs": 400, "type": "cloud", "cx": 380, "cy": 52, "rx": 150, "ry": 34, "label": "Main Topic", "color": "black"},\n'
+        '    {"id": "ev-2", "timeMs": 2000, "type": "arrow", "from": [320, 88], "to": [140, 145], "color": "blue"},\n'
+        '    {"id": "ev-3", "timeMs": 2800, "type": "box", "x": 35, "y": 145, "w": 210, "h": 56, "label": "Step 1 / Concept", "color": "black", "fill": true},\n'
+        '    {"id": "ev-4", "timeMs": 4500, "type": "note", "x": 35, "y": 235, "text": "• Detailed point 1\\n• Step-by-step example\\n• Key takeaway", "color": "green"},\n'
+        '    {"id": "ev-5", "timeMs": 7000, "type": "table", "x": 45, "y": 145, "title": "Comparison", "headers": ["Type", "How it works"], "rows": [["A", "..."], ["B", "..."]], "color": "blue"}\n'
         "  ],\n"
         '  "figures": [\n'
         '    {"page_number": 1, "label": "Figure caption or diagram name", "bbox": [ymin, xmin, ymax, xmax]}\n'
         "  ],\n"
-        '  "notes_markdown": "## Summary\\n- Key point"\n'
+        '  "notes_markdown": "## Topic\\nParagraph explanation...\\n- Key point"\n'
         "}\n"
         "Rules:\n"
-        "- Canvas size is 760x400. Keep all draw_events inside x:20..740, y:20..380.\n"
+        "- Cover EVERY topic, definition, diagram, and worked problem visible on these pages—do NOT skip sections.\n"
+        "- Sync visuals continuously: emit at least 1 draw_event (cloud, box, table, or note) for every 1-2 captions so the whiteboard keeps updating throughout the whole explanation.\n"
         "- Colors must be one of: black (core), blue (flow/arrows), green (examples/pros), red (warnings/cons).\n"
-        "- Speaker must be 'Host A' or 'Host B'. Use 2-4 captions per page, ~6000ms each.\n"
+        "- Speaker must be 'Host A' or 'Host B'.\n"
+        "- Ignore website watermarks/footers (e.g. universityupdates.in, previousquestionpapers.com) and focus ONLY on the actual handwritten/printed study content.\n"
         "- For figures, provide normalized [ymin, xmin, ymax, xmax] bounding boxes in 0..1000 for any diagrams, charts, or handwritten figures on the page."
     )
 
@@ -209,7 +260,15 @@ def _local_fallback_chunk(
     for idx, page in enumerate(pages):
         page_num = page["page_number"]
         raw_text = page.get("text", "").strip()
-        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+        lines = [
+            ln.strip()
+            for ln in raw_text.splitlines()
+            if ln.strip()
+            and not any(
+                wm in ln.lower()
+                for wm in ("universityupdates", "previousquestionpapers", "http://", "https://", "www.")
+            )
+        ]
         heading = (lines[0][:34] if lines else f"Page {page_num} Overview")
         snippet = (
             " ".join(lines[:3])[:180]
@@ -256,16 +315,17 @@ def _local_fallback_chunk(
         )
 
         col_x = 45 + (idx % 3) * 235
-        if idx == 0:
+        y_off = chunk_index * 2400 + (idx // 3) * 380
+        if idx % 3 == 0:
             draw_events.append(
                 {
                     "id": f"c{chunk_index}-cloud-p{page_num}",
                     "timeMs": cursor_ms + 400,
                     "type": "cloud",
                     "cx": 380,
-                    "cy": 68,
+                    "cy": y_off + 54,
                     "rx": 165,
-                    "ry": 38,
+                    "ry": 36,
                     "label": heading[:28],
                     "color": "black",
                 }
@@ -276,8 +336,8 @@ def _local_fallback_chunk(
                 "id": f"c{chunk_index}-arr-p{page_num}",
                 "timeMs": cursor_ms + 1500,
                 "type": "arrow",
-                "from": [380, 108],
-                "to": [col_x + 95, 172],
+                "from": [380, y_off + 92],
+                "to": [col_x + 95, y_off + 145],
                 "color": "blue",
             }
         )
@@ -287,22 +347,22 @@ def _local_fallback_chunk(
                 "timeMs": cursor_ms + 2400,
                 "type": "box",
                 "x": col_x,
-                "y": 176,
+                "y": y_off + 150,
                 "w": 195,
-                "h": 60,
-                "label": f"P{page_num}: {heading[:18]}",
+                "h": 56,
+                "label": f"P{page_num}: {heading[:16]}",
                 "color": "black",
                 "fill": True,
             }
         )
-        bullet_line = lines[1][:34] if len(lines) > 1 else "Key visual concept"
+        bullet_line = lines[1][:26] if len(lines) > 1 else "Key visual concept"
         draw_events.append(
             {
                 "id": f"c{chunk_index}-note-p{page_num}",
                 "timeMs": cursor_ms + 4200,
                 "type": "note",
                 "x": col_x + 4,
-                "y": 262,
+                "y": y_off + 235,
                 "text": f"• {bullet_line}\n• Page {page_num} ({mode})",
                 "color": "green",
             }
@@ -360,14 +420,39 @@ def process_page_chunk(
         page_numbers = [p["page_number"] for p in pages]
         contents.append(_build_vision_prompt(page_numbers, mode, tutor, language))
 
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=contents,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.3,
-            ),
-        )
+        candidate_models = [
+            FLASH_MODEL,
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-flash-latest",
+            "gemini-flash-lite-latest",
+        ]
+        response = None
+        last_err: Exception | None = None
+        for model_id in candidate_models:
+            for attempt in range(2):
+                try:
+                    response = client.models.generate_content(
+                        model=model_id,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            temperature=0.3,
+                            max_output_tokens=8192,
+                        ),
+                    )
+                    break
+                except Exception as err:
+                    last_err = err
+                    err_str = str(err)
+                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "404" in err_str:
+                        break  # Try next model immediately
+                    if attempt == 0:
+                        time.sleep(1.5)
+            if response is not None:
+                break
+        if response is None:
+            raise last_err or RuntimeError("Gemini Vision failed")
 
         parsed = _extract_json_object(response.text or "{}")
 
@@ -407,10 +492,80 @@ def process_page_chunk(
             )
 
         draw_events: list[dict[str, Any]] = []
+        chunk_base_y = chunk_index * 2400
+        row_idx = 0
+        box_col = 0
+        note_col = 0
+        row_has_items = False
+
         for idx, ev in enumerate(parsed.get("draw_events", [])):
-            sanitized = _sanitize_draw_event(ev, idx, time_offset_ms, chunk_index)
-            if sanitized:
+            sanitized = _sanitize_draw_event(ev, idx, time_offset_ms, 0)
+            if not sanitized:
+                continue
+            sanitized["id"] = f"c{chunk_index}-ev-{idx}"
+
+            ev_type = sanitized["type"]
+            if ev_type == "cloud":
+                if row_has_items:
+                    row_idx += 1
+                    box_col = 0
+                    note_col = 0
+                row_y = chunk_base_y + row_idx * 380
+                sanitized["cx"] = 380
+                sanitized["cy"] = row_y + 52
                 draw_events.append(sanitized)
+                row_has_items = True
+            elif ev_type == "box":
+                if box_col >= 3:
+                    row_idx += 1
+                    box_col = 0
+                    note_col = 0
+                row_y = chunk_base_y + row_idx * 380
+                sanitized["x"] = 35 + box_col * 240
+                sanitized["y"] = row_y + 145
+                sanitized["w"] = 210
+                sanitized["h"] = 56
+                draw_events.append(sanitized)
+                box_col += 1
+                row_has_items = True
+            elif ev_type == "note":
+                col = note_col % 3
+                extra_row = note_col // 3
+                row_y = chunk_base_y + (row_idx + extra_row) * 380
+                sanitized["x"] = 35 + col * 240
+                sanitized["y"] = row_y + 235
+                draw_events.append(sanitized)
+                note_col += 1
+                row_has_items = True
+            elif ev_type == "table":
+                if row_has_items:
+                    row_idx += 1
+                    box_col = 0
+                    note_col = 0
+                row_y = chunk_base_y + row_idx * 380
+                sanitized["x"] = 45
+                sanitized["y"] = row_y + 135
+                draw_events.append(sanitized)
+                row_idx += 1
+                box_col = 0
+                note_col = 0
+                row_has_items = False
+            elif ev_type == "arrow":
+                row_y = chunk_base_y + row_idx * 380
+                target_col = max(0, min(2, box_col))
+                sanitized["from"] = [380, row_y + 88]
+                sanitized["to"] = [35 + target_col * 240 + 105, row_y + 142]
+                draw_events.append(sanitized)
+
+        # Spread draw_events evenly across the chunk's caption duration so visuals never stop early
+        if len(draw_events) > 1 and max_end_ms > time_offset_ms + 8000:
+            ev_times = [e["timeMs"] for e in draw_events]
+            min_t, max_t = min(ev_times), max(ev_times)
+            target_span = (max_end_ms - 3000) - (time_offset_ms + 400)
+            if max_t > min_t and target_span > 4000 and max_t < max_end_ms - 10000:
+                for e in draw_events:
+                    ratio = (e["timeMs"] - min_t) / (max_t - min_t)
+                    e["timeMs"] = int(round(time_offset_ms + 400 + ratio * target_span))
 
         figures = _crop_detected_figures(
             parsed.get("figures", []), pages, chunk_index=chunk_index
@@ -426,7 +581,8 @@ def process_page_chunk(
             "duration_ms": max_end_ms,
             "source": "gemini-vision",
         }
-    except Exception:
+    except Exception as exc:
+        print(f"[VisionPipeline] process_page_chunk error: {exc}", flush=True)
         return _local_fallback_chunk(pages, mode, tutor, time_offset_ms, chunk_index)
 
 
@@ -465,8 +621,8 @@ def answer_doubt_with_vision(
                 f"{intent_hint}\n"
                 'Return ONLY a valid JSON object: {"answer_text": "2-3 clear sentences", "key_point": "short <=34 char English label"}'
             )
-            # Route deep viva/professor doubts to gemini-2.5-pro; quick doubts & search to gemini-2.5-flash
-            model_name = "gemini-2.5-pro" if mode == "viva" else "gemini-2.5-flash"
+            # Route deep viva/professor doubts to PRO_MODEL; quick doubts & search to FLASH_MODEL
+            model_name = PRO_MODEL if mode == "viva" else FLASH_MODEL
             use_search = mode != "viva"
             config = types.GenerateContentConfig(
                 temperature=0.3,
@@ -539,7 +695,7 @@ def explain_topic(
                 "Keep canvas inside 760x400, colors in black|blue|green|red, 3-4 captions (~6000ms each)."
             )
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model=FLASH_MODEL,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     temperature=0.35,

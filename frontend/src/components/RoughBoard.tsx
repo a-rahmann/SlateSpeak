@@ -164,6 +164,21 @@ export function RoughBoard({
     return recent.length > 0 ? recent[recent.length - 1].id : null;
   }, [visibleEvents, currentTimeMs]);
 
+  // Auto-scroll board vertically to follow the latest active timed event
+  const latestTimedBottomY = useMemo(() => {
+    const timed = visibleEvents.filter((ev) => ev.timeMs > 0);
+    if (timed.length === 0) return 0;
+    const latest = timed[timed.length - 1];
+    if (latest.type === "box") return latest.y + latest.h;
+    if (latest.type === "cloud") return latest.cy + latest.ry;
+    if (latest.type === "note") return latest.y + 60;
+    if (latest.type === "arrow") return latest.to[1];
+    return 0;
+  }, [visibleEvents]);
+
+  const autoScrollY =
+    latestTimedBottomY > 340 ? -(latestTimedBottomY - 300) : 0;
+
   useEffect(() => {
     const container = canvasContainerRef.current;
     if (!container) return;
@@ -286,11 +301,15 @@ export function RoughBoard({
           "http://www.w3.org/2000/svg",
           "text"
         );
+        const boxFontSize = Math.max(
+          13,
+          Math.min(20, Math.floor((ev.w - 16) / Math.max(1, ev.label.length * 0.55)))
+        );
         text.setAttribute("x", String(ev.x + ev.w / 2));
-        text.setAttribute("y", String(ev.y + ev.h / 2 + 6));
+        text.setAttribute("y", String(ev.y + ev.h / 2 + boxFontSize * 0.32));
         text.setAttribute("text-anchor", "middle");
         text.setAttribute("fill", palette.stroke);
-        text.setAttribute("font-size", "21");
+        text.setAttribute("font-size", String(boxFontSize));
         text.setAttribute("font-weight", "700");
         text.style.fontFamily = HAND_FONT;
         text.textContent = ev.label;
@@ -318,11 +337,15 @@ export function RoughBoard({
           "http://www.w3.org/2000/svg",
           "text"
         );
+        const cloudFontSize = Math.max(
+          15,
+          Math.min(23, Math.floor((ev.rx * 1.7) / Math.max(1, ev.label.length * 0.55)))
+        );
         text.setAttribute("x", String(ev.cx));
-        text.setAttribute("y", String(ev.cy + 7));
+        text.setAttribute("y", String(ev.cy + cloudFontSize * 0.32));
         text.setAttribute("text-anchor", "middle");
         text.setAttribute("fill", palette.stroke);
-        text.setAttribute("font-size", "24");
+        text.setAttribute("font-size", String(cloudFontSize));
         text.setAttribute("font-weight", "700");
         text.style.fontFamily = HAND_FONT;
         text.textContent = ev.label;
@@ -852,7 +875,7 @@ export function RoughBoard({
   const vbW = 760 / zoom;
   const vbH = 400 / zoom;
   const vbX = -pan.x;
-  const vbY = -pan.y;
+  const vbY = -(pan.y + autoScrollY);
 
   return (
     <div className="relative h-full w-full rounded-2xl border border-zinc-300/90 bg-[#fdfcf8] shadow-2xl overflow-hidden flex flex-col">

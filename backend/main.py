@@ -28,7 +28,7 @@ from vision_pipeline import (
 load_dotenv()
 
 INITIAL_CHUNK_PAGES = 3
-BACKGROUND_CHUNK_PAGES = 3
+BACKGROUND_CHUNK_PAGES = 6
 
 app = FastAPI(title="SlateSpeak API", version="0.2.0")
 
@@ -177,6 +177,9 @@ async def _index_remaining_pages(
             if is_done:
                 session["status"] = "ready"
             _notify_subscribers(session, "complete" if is_done else "chunk")
+
+            if not is_done:
+                await asyncio.sleep(1.5)
 
         if session["status"] != "ready":
             session["status"] = "ready"

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from gcp_client import get_genai_client
+from gcp_client import FLASH_MODEL, get_genai_client
 
 
 def has_valid_groq_key() -> bool:
@@ -27,7 +27,7 @@ def _transcribe_with_gemini_audio(
 
         mime = content_type if content_type.startswith("audio/") else "audio/wav"
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=FLASH_MODEL,
             contents=[
                 types.Part.from_bytes(data=audio_bytes, mime_type=mime),
                 (

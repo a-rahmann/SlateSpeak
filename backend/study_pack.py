@@ -9,7 +9,7 @@ from typing import Any
 
 import fitz  # PyMuPDF
 
-from gcp_client import get_genai_client
+from gcp_client import FLASH_MODEL, get_genai_client
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
@@ -175,7 +175,7 @@ def generate_study_pack(
         )
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=FLASH_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",

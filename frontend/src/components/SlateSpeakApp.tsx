@@ -56,7 +56,7 @@ import {
   type SavedLessonRecord,
 } from "@/lib/lessonStore";
 import {
-  DEMO_LESSON,
+  EMPTY_LESSON,
   getWordTimings,
   type DrawEvent,
   type ExtractedFigure,
@@ -90,7 +90,7 @@ function parseCsvPreview(raw: string): string[][] {
 }
 
 export function SlateSpeakApp() {
-  const [lesson, setLesson] = useState<LessonData>(DEMO_LESSON);
+  const [lesson, setLesson] = useState<LessonData>(EMPTY_LESSON);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const [speed, setSpeed] = useState<number>(1);
@@ -119,7 +119,7 @@ export function SlateSpeakApp() {
   const [activeRefDocId, setActiveRefDocId] = useState<string | null>(null);
 
   const [savedLessons, setSavedLessons] = useState<SavedLessonRecord[]>([]);
-  const [activeLessonId, setActiveLessonId] = useState<string>("demo-unit-2");
+  const [activeLessonId, setActiveLessonId] = useState<string>("new-session");
 
   // Undo / Redo history for draw_events
   const [undoStack, setUndoStack] = useState<DrawEvent[][]>([]);
@@ -265,7 +265,25 @@ export function SlateSpeakApp() {
   };
 
   useEffect(() => {
-    void listLessonRecords().then(setSavedLessons);
+    void listLessonRecords().then((records) => {
+      setSavedLessons(records);
+      const lastId = window.localStorage.getItem("slatespeak-active-lesson-id");
+      if (lastId && lastId !== "new-session") {
+        const found = records.find((r) => r.id === lastId);
+        if (found) {
+          setActiveLessonId(found.id);
+          setLesson(found.lesson);
+          setDoubts(found.doubts ?? []);
+          setLanguage(found.language ?? "en");
+          const savedTime = Number(
+            window.localStorage.getItem(`slatespeak-time-${found.id}`) ?? "0"
+          );
+          if (!Number.isNaN(savedTime) && savedTime > 0) {
+            setCurrentTimeMs(Math.min(savedTime, found.lesson.duration_ms));
+          }
+        }
+      }
+    });
     return () => {
       eventSourceRef.current?.close();
       audioRef.current?.pause();
@@ -274,6 +292,29 @@ export function SlateSpeakApp() {
       }
     };
   }, []);
+
+  // Auto-save active lesson & timestamp to IndexedDB + localStorage so refresh restores everything
+  useEffect(() => {
+    if (activeLessonId === "new-session") return;
+    window.localStorage.setItem("slatespeak-active-lesson-id", activeLessonId);
+    window.localStorage.setItem(
+      `slatespeak-time-${activeLessonId}`,
+      String(Math.floor(currentTimeMs))
+    );
+    const timer = setTimeout(() => {
+      void saveLessonRecord({
+        id: activeLessonId,
+        title: lesson.title,
+        updatedAt: 0,
+        language,
+        lesson,
+        doubts,
+      }).then(() => {
+        void listLessonRecords().then(setSavedLessons);
+      });
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [activeLessonId, lesson, doubts, language, currentTimeMs]);
 
   const persistCurrentLesson = async (notify = false) => {
     const record: SavedLessonRecord = {
@@ -698,6 +739,37 @@ export function SlateSpeakApp() {
   ) => {
     const q = (questionText ?? doubtInput).trim();
     if (!q) return;
+
+    // If no PDF/lesson is loaded yet, generate an interactive Main Board lesson directly from the question
+    if (lesson.captions.length === 0 && !figure && !encircledContext) {
+      if (!questionText) setDoubtInput("");
+      setIsPlaying(false);
+      setUploadStatus(`Generating interactive board for "${q}"...`);
+      try {
+        const res = await fetch(`${API_BASE}/api/explain`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic: q, mode, tutor, language }),
+        });
+        if (!res.ok) throw new Error("Explain failed");
+        const data: LessonData = await res.json();
+        setActiveLessonId(nextId("topic"));
+        setDoubts([]);
+        setUndoStack([]);
+        setRedoStack([]);
+        setLesson(data);
+        setCurrentTimeMs(0);
+        setActiveBoard("main");
+        setIsPlaying(true);
+        setUploadStatus(`Interactive lesson ready: ${q}`);
+        return;
+      } catch {
+        setUploadStatus(
+          "Could not reach backend (:8000) — check that uvicorn is running."
+        );
+        return;
+      }
+    }
 
     const intent: "doubt" | "example" = /\bexample\b|\banalogy\b/i.test(q)
       ? "example"
@@ -1182,6 +1254,25 @@ export function SlateSpeakApp() {
         <div className="flex items-center gap-1.5 relative">
           <button
             type="button"
+            onClick={() => {
+              setIsPlaying(false);
+              setActiveLessonId("new-session");
+              window.localStorage.removeItem("slatespeak-active-lesson-id");
+              setLesson(EMPTY_LESSON);
+              setDoubts([]);
+              setUndoStack([]);
+              setRedoStack([]);
+              setCurrentTimeMs(0);
+              setActiveBoard("main");
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition"
+            title="Start a fresh blank session"
+          >
+            + New
+          </button>
+
+          <button
+            type="button"
             onClick={() => void persistCurrentLesson(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition"
             title="Save current board & notes to offline library"
@@ -1456,7 +1547,12 @@ export function SlateSpeakApp() {
 
                 {sidebarTab === "chapters" && (
                   <div className="space-y-1.5 flex-1 overflow-y-auto pr-1">
-                    {lesson.chapters.map((ch) => {
+                    {lesson.chapters.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-zinc-500">
+                        Upload a PDF or ask a question below to generate chapters.
+                      </p>
+                    ) : (
+                      lesson.chapters.map((ch) => {
                       const isActiveChapter =
                         currentTimeMs >= ch.startMs &&
                         !lesson.chapters.some(
@@ -1480,7 +1576,8 @@ export function SlateSpeakApp() {
                           {ch.title}
                         </button>
                       );
-                    })}
+                    })
+                    )}
                   </div>
                 )}
 
@@ -1650,7 +1747,7 @@ export function SlateSpeakApp() {
               animate={{ x: activeBoard === "main" ? "0%" : "-50%" }}
               transition={{ type: "spring", stiffness: 240, damping: 28 }}
             >
-              <div className="w-1/2 h-full pr-1.5">
+              <div className="w-1/2 h-full pr-1.5 relative">
                 <RoughBoard
                   events={lesson.draw_events}
                   currentTimeMs={currentTimeMs}
@@ -1696,6 +1793,30 @@ export function SlateSpeakApp() {
                     });
                   }}
                 />
+                {lesson.draw_events.length === 0 &&
+                  lesson.captions.length === 0 &&
+                  !isWiping && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+                      <div className="pointer-events-auto max-w-sm rounded-2xl border border-zinc-300 bg-white/95 backdrop-blur-md p-6 text-center shadow-xl space-y-3">
+                        <h3 className="text-sm font-bold text-zinc-900">
+                          Upload a PDF or Ask Any Question
+                        </h3>
+                        <p className="text-xs text-zinc-600 leading-relaxed">
+                          Import your handwritten notes or textbook PDF, or type any topic in the box below to generate a live whiteboard lesson.
+                        </p>
+                        <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition">
+                          <FileUp className="h-4 w-4" />
+                          Upload PDF
+                          <input
+                            type="file"
+                            accept="application/pdf"
+                            onChange={handlePdfUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
               </div>
               <div className="w-1/2 h-full pl-1.5 relative">
                 <RoughBoard

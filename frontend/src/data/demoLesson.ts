@@ -370,6 +370,17 @@ A **Cloud Deployment Model** defines how cloud infrastructure is set up, owned, 
 | **Hybrid** | House + Park | Enterprises, E-Commerce | Best balance, complex integration |
 `;
 
+export const EMPTY_LESSON: LessonData = {
+  title: "New Session",
+  duration_ms: 0,
+  chapters: [],
+  captions: [],
+  draw_events: [],
+  notes_markdown:
+    "# Welcome to SlateSpeak\n\n- Click **Upload PDF** to turn handwritten notes or textbooks into an interactive whiteboard lesson.\n- Or type any question or topic in the **Ask** box below to start right away.",
+  figures: [],
+};
+
 export const DEMO_LESSON: LessonData = {
   title: "Unit II: Cloud Deployment Models",
   duration_ms: DEMO_DURATION_MS,
